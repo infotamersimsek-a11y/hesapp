@@ -395,6 +395,129 @@ function VendorCards({ vendors, onDone }) {
 }
 
 const personalExpenseMonthFormatter = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+const historyDayFormatter = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+const historyMoveFormatter = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const signedMoney = (v) => (v > 0 ? `+${formatMoney(v)}` : formatMoney(v));
+
+function HistoryRow({ label, item }) {
+  const [open, setOpen] = useState(false);
+  const change = (item.endDebt ?? 0) - (item.startDebt ?? 0);
+  const hasDetail = item.moves.length > 0 || item.expenses?.length > 0;
+  return (
+    <>
+      <tr onClick={() => hasDetail && setOpen((v) => !v)} style={hasDetail ? { cursor: 'pointer' } : undefined}>
+        <td>{label}{hasDetail ? (open ? ' ▲' : ' ▼') : ''}</td>
+        <td className="num">{item.startDebt === null ? '—' : formatMoney(item.startDebt)}</td>
+        <td className="num">{item.endDebt === null ? '—' : formatMoney(item.endDebt)}</td>
+        <td className={`num ${change > 0 ? 'bad' : change < 0 ? 'ok' : ''}`}>{change ? signedMoney(change) : '='}</td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={4}>
+            {item.moves.length > 0 && (
+              <ul className="history-moves">
+                {item.moves.map((m, i) => (
+                  <li key={i}>
+                    {historyMoveFormatter.format(new Date(m.at))}: {m.delta === null ? 'ilk kayıt' : signedMoney(m.delta)} → borç {formatMoney(m.balance)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {item.expenses?.length > 0 && (
+              <>
+                <p className="hint">Bu karta yazılan harcamalar:</p>
+                <ul className="history-moves">
+                  {item.expenses.map((e, i) => (
+                    <li key={i}>{historyDayFormatter.format(new Date(`${e.date}T00:00:00`))}: {e.label}{e.note ? ` — ${e.note}` : ''} — {formatMoney(e.amount)}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+// read-only debt view between two chosen days, rebuilt from debt logs
+function DebtHistory() {
+  const today = new Date();
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState(ymd(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [to, setTo] = useState(ymd(today));
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!open || !from || !to || from > to) return;
+    setError(null);
+    api.debtSnapshot({ from, to }).then(setData).catch((err) => setError(err.message));
+  }, [open, from, to]);
+
+  const quickMonths = Array.from({ length: 4 }, (_, i) => new Date(today.getFullYear(), today.getMonth() - i, 1));
+  const pickMonth = (d) => {
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    setFrom(ymd(d));
+    setTo(ymd(last < today ? last : today));
+  };
+  const total = (list, key) => list.reduce((s, x) => s + (x[key] ?? 0), 0);
+
+  return (
+    <section className="report-box">
+      <button type="button" className="chart-collapse-toggle" onClick={() => setOpen((v) => !v)}>
+        <h4>Borç Geçmişi — tarih seç</h4>
+        <span className="hint">Geçmiş aylar {open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <>
+          <div className="report-mode-toggle">
+            {quickMonths.map((d) => (
+              <button type="button" key={d.getMonth()} onClick={() => pickMonth(d)}>{personalExpenseMonthFormatter.format(d)}</button>
+            ))}
+          </div>
+          <div className="history-range">
+            <label className="inline-label">Başlangıç günü<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+            <label className="inline-label">Bitiş günü<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          </div>
+          {from > to && <p className="bad">Başlangıç günü bitişten sonra olamaz.</p>}
+          {error && <p className="bad">{error}</p>}
+          {data && data.from === from && data.to === to && (
+            <>
+              <p className="hint">
+                {historyDayFormatter.format(new Date(`${from}T00:00:00`))} sabahı → {historyDayFormatter.format(new Date(`${to}T00:00:00`))} akşamı
+                {data.isLive ? ' (bitiş = şu anki borç)' : ''}. Satıra dokununca o aralıktaki hareketler açılır.
+              </p>
+              <div className="summary">
+                <span>Kart: {formatMoney(total(data.cards, 'startDebt'))} → {formatMoney(total(data.cards, 'endDebt'))}</span>
+                <span>Firma: {formatMoney(total(data.vendors, 'startDebt'))} → {formatMoney(total(data.vendors, 'endDebt'))}</span>
+                <span className="bad">Toplam: {formatMoney(total(data.cards, 'startDebt') + total(data.vendors, 'startDebt'))} → {formatMoney(total(data.cards, 'endDebt') + total(data.vendors, 'endDebt'))}</span>
+              </div>
+              <div className="table-scroll">
+                <table className="compare-table">
+                  <thead>
+                    <tr><th /><th>Başta</th><th>Sonda</th><th>Değişim</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr className="compare-section"><td colSpan={4}>Kartlar</td></tr>
+                    {data.cards.map((c) => (
+                      <HistoryRow key={c.id} label={`${c.name} ${c.owner}${c.last4 ? ` ••••${c.last4}` : ''}`} item={c} />
+                    ))}
+                    <tr className="compare-section"><td colSpan={4}>Firmalar</td></tr>
+                    {data.vendors.length === 0 && <tr><td colSpan={4} className="hint">Kayıt yok</td></tr>}
+                    {data.vendors.map((v) => <HistoryRow key={v.vendor_name} label={v.vendor_name} item={v} />)}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 function PersonalExpenseBoxes({ personalExpense }) {
   const monthLabel = personalExpenseMonthFormatter.format(new Date());
@@ -507,6 +630,8 @@ export default function CreditCardsTab() {
         {vendorDebt > 0 && <span>Firma Borcu: {formatMoney(vendorDebt)}</span>}
         <span className="bad">Genel Toplam: {formatMoney(totalDebt)}</span>
       </div>
+
+      <DebtHistory />
 
       <section>
         <h3>Kart Ekle</h3>

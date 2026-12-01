@@ -1,6 +1,7 @@
 import { api } from './api';
 import { formatMoney } from './format';
 import { analyzeMonthDays } from './monthDays';
+import { buildCompareSections, rowChange, monthLabel, paidText } from './compare';
 
 const monthYearFormatter = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
 const dateFormatter = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
@@ -37,6 +38,9 @@ async function renderReportPdf({
   missingByShop,
   includeVendorExpenseSection,
   reconciliationFlags,
+  endDebtLabel = 'Şimdiki Borç',
+  compareMonths,
+  fixedPaidByVendor,
 }) {
   const { doc, autoTable } = await loadPdfLibs();
 
@@ -102,6 +106,40 @@ async function renderReportPdf({
   });
   y = doc.lastAutoTable.finalY + 10;
 
+  // Son 3 ay karşılaştırma (ne değişti)
+  if (compareMonths?.length > 1) {
+    sectionTitle('Son 3 Ay Karşılaştırma');
+    const body = [];
+    for (const sec of buildCompareSections(compareMonths)) {
+      body.push([{ content: sec.title, colSpan: compareMonths.length + 2, styles: { fontStyle: 'bold', fillColor: [232, 240, 238] } }]);
+      for (const r of sec.rows) {
+        const change = rowChange(r);
+        body.push([
+          r.label,
+          ...r.values.map((v, j) => {
+            const paid = r.extras?.[j] ? `\n${paidText(r.extras[j])}` : '';
+            return v === null ? '—' : formatMoney(v) + paid;
+          }),
+          change ? `${change > 0 ? '+' : ''}${formatMoney(change)}` : '=',
+        ]);
+      }
+    }
+    autoTable(doc, {
+      ...tableDefaults,
+      startY: y,
+      head: [['', ...compareMonths.map(monthLabel), 'Değişim']],
+      body,
+      columnStyles: Object.fromEntries(Array.from({ length: compareMonths.length + 1 }, (_, i) => [i + 1, { halign: 'right' }])),
+      styles: { ...tableDefaults.styles, fontSize: 8 },
+    });
+    y = doc.lastAutoTable.finalY + 4;
+    doc.setFont('Arial', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(150, 150, 150);
+    doc.text('* Borçlar her ayın son günündeki halidir (içinde bulunulan ay için bugünkü borç).', margin, y);
+    y += 10;
+  }
+
   // Kart Borcu — Dönem Başı / Şimdi (ne kadar ödendi)
   if (debtPaid.byCard.length > 0) {
     sectionTitle(`Kredi Kartı Borcu — ${debtPeriodLabel} (Toplam Ödenen: ${formatMoney(debtPaid.totalPaid)})`);
@@ -109,7 +147,7 @@ async function renderReportPdf({
     autoTable(doc, {
       ...tableDefaults,
       startY: y,
-      head: [['Kart', 'Başlangıç Borcu', 'Şimdiki Borç', 'Ödenen']],
+      head: [['Kart', 'Başlangıç Borcu', endDebtLabel, 'Ödenen']],
       body: debtPaid.byCard.map((c) => [
         `${c.name} ${c.owner} — ${c.type}${c.last4 ? ` ••••${c.last4}` : ''}`,
         c.isMonthStart ? formatMoney(c.startDebt) : `${formatMoney(c.startDebt)} (${dateFormatter.format(new Date(c.startDate))} itibarıyla)`,
@@ -161,7 +199,7 @@ async function renderReportPdf({
     autoTable(doc, {
       ...tableDefaults,
       startY: y,
-      head: [['Firma', 'Başlangıç Borcu', 'Şimdiki Borç', 'Ödenen']],
+      head: [['Firma', 'Başlangıç Borcu', endDebtLabel, 'Ödenen']],
       body: vendorDebtPaid.byVendor.map((v) => [
         v.vendor_name,
         v.isMonthStart ? formatMoney(v.startDebt) : `${formatMoney(v.startDebt)} (${dateFormatter.format(new Date(v.startDate))} itibarıyla)`,
@@ -217,8 +255,8 @@ async function renderReportPdf({
     autoTable(doc, {
       ...tableDefaults,
       startY: y,
-      head: [['Firma', 'Tutar']],
-      body: combined.expenseByVendor.map((r) => [r.vendor, formatMoney(r.total)]),
+      head: [['Firma', 'Tutar', 'Ödeme']],
+      body: combined.expenseByVendor.map((r) => [r.vendor, formatMoney(r.total), paidText(fixedPaidByVendor?.get(r.vendor)) || '—']),
       columnStyles: { 1: { halign: 'right' } },
     });
     y = doc.lastAutoTable.finalY + 10;
@@ -291,8 +329,25 @@ export async function generateMonthlyReportPdf({ year, month, shops }) {
     waste = await api.wasteLogList({ shop_id: hacId, from: `${year}-${monthStr}-01`, to: `${year}-${monthStr}-${String(daysInMonth).padStart(2, '0')}` });
   }
 
-  const debtPaid = await api.creditCardsDebtPaid({ year, month });
-  const vendorDebtPaid = await api.vendorDebtPaid({ year, month });
+  // debts at month start / month end (past months use the month-end balance, not today's)
+  const [snap, compare] = await Promise.all([
+    api.debtSnapshot({ year, month }),
+    api.monthCompare({ year, month, count: 3 }),
+  ]);
+  const toPaid = (item, name) => {
+    const first = item.moves[0];
+    const isMonthStart = item.startDebt !== null;
+    const startDebt = isMonthStart ? item.startDebt : first.balance;
+    const endDebt = item.endDebt ?? 0;
+    return { ...name, startDebt, startDate: isMonthStart ? snap.from : first.at, isMonthStart, currentDebt: endDebt, paid: Number((startDebt - endDebt).toFixed(2)) };
+  };
+  const byCard = snap.cards.filter((c) => c.startDebt !== null || c.moves.length).map((c) => toPaid(c, { name: c.name, owner: c.owner, type: c.type, last4: c.last4 }));
+  const byVendor = snap.vendors.filter((v) => v.startDebt !== null || v.moves.length).map((v) => toPaid(v, { vendor_name: v.vendor_name }));
+  const sumPaid = (list) => Number(list.reduce((t, x) => t + x.paid, 0).toFixed(2));
+  const debtPaid = { byCard, totalPaid: sumPaid(byCard) };
+  const vendorDebtPaid = { byVendor, totalPaid: sumPaid(byVendor) };
+  const thisMonth = compare.months[compare.months.length - 1];
+  const fixedPaidByVendor = new Map(thisMonth.fixed.map((f) => [f.vendor, { paid: f.paid, paidDate: f.paidDate }]));
 
   const missingByShop = shops.map((s, i) => {
     const { missingDates } = analyzeMonthDays(perShop[i].dailyIncome, year, month, s.name === 'Hacıoğulları');
@@ -316,7 +371,10 @@ export async function generateMonthlyReportPdf({ year, month, shops }) {
     reconciliationFlags,
     debtPaid,
     vendorDebtPaid,
-    debtPeriodLabel: 'Ay Başı / Şimdi',
+    debtPeriodLabel: snap.isLive ? 'Ay Başı / Şimdi' : 'Ay Başı / Ay Sonu',
+    endDebtLabel: snap.isLive ? 'Şimdiki Borç' : 'Ay Sonu Borç',
+    compareMonths: compare.months,
+    fixedPaidByVendor,
     missingByShop,
     includeVendorExpenseSection: true,
   });

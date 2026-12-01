@@ -21,18 +21,18 @@ router.get('/', async (req, res) => {
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { rows } = await pool.query(
-    `SELECT * FROM monthly_expense ${where} ORDER BY year DESC, month DESC, id DESC`,
+    `SELECT *, to_char(paid_date, 'YYYY-MM-DD') AS paid_day FROM monthly_expense ${where} ORDER BY year DESC, month DESC, id DESC`,
     params
   );
   res.json(rows);
 });
 
 router.post('/', async (req, res) => {
-  const { shop_id, year, month, vendor_name, category, amount, note, credit_card_id } = req.body;
+  const { shop_id, year, month, vendor_name, category, amount, note, credit_card_id, paid_date } = req.body;
   const { rows } = await pool.query(
-    `INSERT INTO monthly_expense (shop_id, year, month, vendor_name, category, amount, note, credit_card_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-    [shop_id, year, month, vendor_name, category ?? null, amount, note ?? null, credit_card_id || null]
+    `INSERT INTO monthly_expense (shop_id, year, month, vendor_name, category, amount, note, credit_card_id, paid_date)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+    [shop_id, year, month, vendor_name, category ?? null, amount, note ?? null, credit_card_id || null, paid_date || null]
   );
   if (credit_card_id) await adjustCardDebt(credit_card_id, Number(amount));
   else await adjustVendorDebt(vendor_name, Number(amount));
@@ -52,6 +52,17 @@ router.put('/:id', async (req, res) => {
   else await adjustVendorDebt(prev.rows[0]?.vendor_name, -Number(prev.rows[0].amount));
   if (credit_card_id) await adjustCardDebt(credit_card_id, Number(amount));
   else await adjustVendorDebt(vendor_name, Number(amount));
+  res.json(rows[0]);
+});
+
+// mark a fixed expense paid (date) or unpaid (null) without touching debts
+router.patch('/:id/paid', async (req, res) => {
+  const { paid_date } = req.body;
+  const { rows } = await pool.query(
+    "UPDATE monthly_expense SET paid_date=$1 WHERE id=$2 RETURNING *, to_char(paid_date, 'YYYY-MM-DD') AS paid_day",
+    [paid_date || null, req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'not found' });
   res.json(rows[0]);
 });
 

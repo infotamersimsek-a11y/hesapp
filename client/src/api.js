@@ -43,10 +43,13 @@ export const api = {
   monthlyExpenseList: (params) => request(`/monthly-expense?${new URLSearchParams(params)}`),
   monthlyExpenseCreate: (body) => request('/monthly-expense', { method: 'POST', body: JSON.stringify(body) }),
   monthlyExpenseDelete: (id) => request(`/monthly-expense/${id}`, { method: 'DELETE' }),
+  monthlyExpenseSetPaid: (id, paid_date) => request(`/monthly-expense/${id}/paid`, { method: 'PATCH', body: JSON.stringify({ paid_date }) }),
 
   dailySummary: (params) => request(`/summary/daily?${new URLSearchParams(params)}`),
   monthlySummary: (params) => request(`/summary/monthly?${new URLSearchParams(params)}`),
   weeklySummary: (params) => request(`/summary/weekly?${new URLSearchParams(params)}`),
+  debtSnapshot: (params) => request(`/summary/debt-snapshot?${new URLSearchParams(params)}`),
+  monthCompare: (params) => request(`/summary/compare?${new URLSearchParams(params)}`),
 
   voiceEntry: (formData) => request('/ai/voice-entry', { method: 'POST', body: formData }),
   receiptExpense: (formData) => request('/ai/receipt-expense', { method: 'POST', body: formData }),

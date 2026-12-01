@@ -5,6 +5,7 @@ import { formatMoney } from './format';
 import { generateMonthlyReportPdf, generateWeeklyReportPdf } from './pdfReport';
 import { buildMonthDays, analyzeDaySet, analyzeMonthDays } from './monthDays';
 import { SABIT_GIDER_FIRMALARI } from './bankColors';
+import { buildCompareSections, rowChange, monthLabel, paidText } from './compare';
 
 const now = new Date();
 const FIXED_EXPENSE_TYPES = [...SABIT_GIDER_FIRMALARI, 'Diğer'];
@@ -211,6 +212,77 @@ function ShopComparisonChart({ shops, summaries, year, month }) {
   );
 }
 
+function MonthCompare({ year, month }) {
+  const [open, setOpen] = useState(false);
+  const [months, setMonths] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    api.monthCompare({ year, month, count: 3 }).then((d) => setMonths(d.months)).catch((err) => setError(err.message));
+  }, [open, year, month]);
+
+  const sections = months ? buildCompareSections(months) : [];
+
+  return (
+    <div className="report-box">
+      <button type="button" className="chart-collapse-toggle" onClick={() => setOpen((v) => !v)}>
+        <h4>Son 3 Ay Karşılaştırma</h4>
+        <span className="hint">Ne değişti? {open ? '▲' : '▼'}</span>
+      </button>
+      {open && error && <p className="bad">{error}</p>}
+      {open && !months && !error && <p className="hint">Yükleniyor...</p>}
+      {open && months && (
+        <>
+          <p className="hint">Borçlar her ayın son günündeki halidir (bu ay için bugünkü borç). "Değişim" son iki ay arasındaki farktır.</p>
+          <div className="table-scroll">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th />
+                  {months.map((m) => <th key={`${m.year}-${m.month}`}>{monthLabel(m)}</th>)}
+                  <th>Değişim</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sections.map((sec) => (
+                  <SectionRows key={sec.title} sec={sec} colCount={months.length + 2} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SectionRows({ sec, colCount }) {
+  return (
+    <>
+      <tr className="compare-section"><td colSpan={colCount}>{sec.title}</td></tr>
+      {sec.rows.length === 0 && <tr><td colSpan={colCount} className="hint">Kayıt yok</td></tr>}
+      {sec.rows.map((r, i) => {
+        const change = rowChange(r);
+        const good = change === 0 || change === null ? '' : (change > 0) === Boolean(r.goodUp) ? 'ok' : 'bad';
+        return (
+          <tr key={`${r.label}-${i}`} className={r.total ? 'compare-total' : ''}>
+            <td>{r.label}</td>
+            {r.values.map((v, j) => (
+              <td key={j} className="num">
+                {v === null ? '—' : formatMoney(v)}
+                {r.extras?.[j] && <div className={r.extras[j].paid ? 'ok small' : 'bad small'}>{paidText(r.extras[j])}</div>}
+              </td>
+            ))}
+            <td className={`num ${good}`}>{change ? `${change > 0 ? '▲ +' : '▼ '}${formatMoney(change)}` : '='}</td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
 export default function MonthlyTab({ shops }) {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -221,6 +293,7 @@ export default function MonthlyTab({ shops }) {
   const [vendorNote, setVendorNote] = useState('');
   const [vendorAmount, setVendorAmount] = useState('');
   const [vendorCardId, setVendorCardId] = useState('');
+  const [vendorPaidDate, setVendorPaidDate] = useState(() => toDateStr(new Date()));
   const [cards, setCards] = useState([]);
   const [fixedExpenseList, setFixedExpenseList] = useState([]);
   const [showReport, setShowReport] = useState(false);
@@ -275,11 +348,17 @@ export default function MonthlyTab({ shops }) {
       amount: vendorAmount,
       note: vendorNote,
       credit_card_id: vendorCardId || null,
+      paid_date: vendorPaidDate || null,
     });
     setVendorCustomName('');
     setVendorNote('');
     setVendorAmount('');
     setVendorCardId('');
+    reload();
+  };
+
+  const setFixedExpensePaid = async (x, paidDate) => {
+    await api.monthlyExpenseSetPaid(x.id, paidDate || null);
     reload();
   };
 
@@ -333,6 +412,8 @@ export default function MonthlyTab({ shops }) {
           </div>
         );
       })()}
+      <MonthCompare year={year} month={month} />
+
       <p className="hint">Nakit ve POS gelirleri Günlük sekmesinden girilir, buradaki toplamlar otomatik hesaplanır. "Bakiye" bu ayın gelir-gideri; "Kasa Bakiyesi" ise Günlük sekmesindeki "Var Olan Bütçe" kasasının güncel toplamı (elle eklenen/harcanan).</p>
 
       <section className="section-expense">
@@ -354,6 +435,10 @@ export default function MonthlyTab({ shops }) {
               </option>
             ))}
           </select>
+          <label className="inline-label">
+            Ödeme tarihi (henüz ödenmediyse boş bırak)
+            <input type="date" value={vendorPaidDate} onChange={(e) => setVendorPaidDate(e.target.value)} />
+          </label>
           <button type="submit">Ekle</button>
         </form>
         <p className="hint">Eklenen ödemeler ilgili firmanın borcuna işlenir — firma bazlı durumu Kredi Kartları sekmesindeki "Firma Borçları" kartlarından takip et.</p>
@@ -371,6 +456,17 @@ export default function MonthlyTab({ shops }) {
                       {x.vendor_name}{x.note ? ` — ${x.note}` : ''}
                       <span className="hint"> · {x.created_at ? `Eklendi: ${dateFormatter.format(new Date(x.created_at))}` : 'Eklenme tarihi kayıtlı değil'}</span>
                       {card ? <span className="tag-pos"> {card.name} {card.owner}{card.last4 ? ` ••••${card.last4}` : ''}</span> : ''}
+                      <span className="paid-status">
+                        <span className={x.paid_day ? 'ok' : 'bad'}>
+                          {x.paid_day ? `✓ Ödendi: ${dateFormatter.format(new Date(`${x.paid_day}T00:00:00`))}` : '✗ Ödenmedi'}
+                        </span>
+                        <input
+                          type="date"
+                          aria-label="Ödeme tarihi"
+                          value={x.paid_day ?? ''}
+                          onChange={(e) => setFixedExpensePaid(x, e.target.value)}
+                        />
+                      </span>
                     </span>
                     <span>
                       {formatMoney(x.amount)}
