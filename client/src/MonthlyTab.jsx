@@ -354,6 +354,8 @@ export default function MonthlyTab({ shops }) {
       {(() => {
         const validSums = shops.map((s) => summaries[s.id]).filter(Boolean);
         if (validSums.length === 0) return null;
+        const cashIncome = validSums.reduce((s, v) => s + v.cashIncome, 0);
+        const posIncome = validSums.reduce((s, v) => s + v.posIncome, 0);
         const totalIncome = validSums.reduce((s, v) => s + v.totalIncome, 0);
         const totalExpense = validSums.reduce((s, v) => s + v.totalExpense, 0);
         const fixedExpense = validSums.reduce((s, v) => s + v.fixedExpense, 0);
@@ -361,11 +363,19 @@ export default function MonthlyTab({ shops }) {
         return (
           <div className="month-kpis">
             <div className="kpi kpi-income">
-              <span className="kpi-label">Gelir</span>
+              <span className="kpi-label">Nakit Gelir</span>
+              <strong className="kpi-value">{formatMoney(cashIncome)}</strong>
+            </div>
+            <div className="kpi kpi-income">
+              <span className="kpi-label">POS Gelir</span>
+              <strong className="kpi-value">{formatMoney(posIncome)}</strong>
+            </div>
+            <div className="kpi kpi-income">
+              <span className="kpi-label">Toplam Gelir</span>
               <strong className="kpi-value">{formatMoney(totalIncome)}</strong>
             </div>
             <div className="kpi kpi-expense">
-              <span className="kpi-label">Gider</span>
+              <span className="kpi-label">Toplam Gider</span>
               <strong className="kpi-value">{formatMoney(totalExpense)}</strong>
               {fixedExpense > 0 && <span className="kpi-sub">Sabit gider: {formatMoney(fixedExpense)}</span>}
             </div>
