@@ -42,3 +42,10 @@ export function getContrastText(hex) {
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.6 ? '#1a1a1a' : '#ffffff';
 }
+
+// top 3 most used cards first (for card pickers), the rest in their usual order
+export function splitCardsByUsage(cards, top = 3) {
+  const used = cards.filter((c) => c.usage_count > 0).sort((a, b) => b.usage_count - a.usage_count).slice(0, top);
+  const usedIds = new Set(used.map((c) => c.id));
+  return { frequent: used, others: cards.filter((c) => !usedIds.has(c.id)) };
+}

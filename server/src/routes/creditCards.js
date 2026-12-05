@@ -210,14 +210,24 @@ router.get('/', async (req, res) => {
   const cardIds = rows.map((c) => c.id);
   const debtNowByCard = new Map(rows.map((c) => [c.id, Number(c.debt_amount)]));
 
-  const [historyMap, chargesMap, reconMap] = await Promise.all([
+  const [historyMap, chargesMap, reconMap, usage] = await Promise.all([
     paymentHistoryBatch(cardIds),
     recentChargesBatch(cardIds),
     reconciliationBatch(cardIds, debtNowByCard),
+    // how often each card was picked for an expense (for "most used first" ordering)
+    pool.query(
+      `SELECT credit_card_id, COUNT(*)::int AS n FROM (
+         SELECT credit_card_id FROM daily_expense WHERE credit_card_id IS NOT NULL
+         UNION ALL
+         SELECT credit_card_id FROM monthly_expense WHERE credit_card_id IS NOT NULL
+       ) u GROUP BY credit_card_id`
+    ),
   ]);
+  const usageMap = new Map(usage.rows.map((r) => [r.credit_card_id, r.n]));
 
   const withCalc = rows.map((card) => ({
     ...withComputed(card),
+    usage_count: usageMap.get(card.id) || 0,
     reconciliation: reconMap.get(card.id),
     history: historyMap.get(card.id) || [],
     recent_charges: chargesMap.get(card.id) || [],

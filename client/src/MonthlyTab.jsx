@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useLiveRefresh } from './useLiveRefresh';
 import { formatMoney } from './format';
 import { generateMonthlyReportPdf, generateWeeklyReportPdf } from './pdfReport';
 import { buildMonthDays, analyzeDaySet, analyzeMonthDays } from './monthDays';
-import { SABIT_GIDER_FIRMALARI } from './bankColors';
+import { SABIT_GIDER_FIRMALARI, splitCardsByUsage } from './bankColors';
 import { buildCompareSections, rowChange, monthLabel, paidText } from './compare';
 
 const now = new Date();
@@ -302,17 +302,21 @@ export default function MonthlyTab({ shops }) {
   const [weekStart, setWeekStart] = useState(() => toDateStr(mondayOf(new Date())));
   const [weekPdfBusy, setWeekPdfBusy] = useState(false);
   const [weekPdfError, setWeekPdfError] = useState(null);
-  const [reportMode, setReportMode] = useState('separate');
   const [waste, setWaste] = useState([]);
 
   const hacId = shops.find((s) => s.name === 'Hacıoğulları')?.id;
 
+  const reloadSeq = useRef(0);
+
   const reload = async () => {
     if (shops.length === 0) return;
+    // a slower response for a previously selected month must not overwrite the current one
+    const seq = ++reloadSeq.current;
     const [results, budgets] = await Promise.all([
       Promise.all(shops.map((s) => api.monthlySummary({ shop_id: s.id, year, month }))),
       Promise.all(shops.map((s) => api.budgetGet(s.id))),
     ]);
+    if (seq !== reloadSeq.current) return;
     const map = {};
     shops.forEach((s, i) => { map[s.id] = results[i]; });
     setSummaries(map);
@@ -326,6 +330,7 @@ export default function MonthlyTab({ shops }) {
         api.wasteLogList({ shop_id: hacId, from: `${year}-${monthStr}-01`, to: `${year}-${monthStr}-${String(daysInMonth).padStart(2, '0')}` }),
         api.monthlyExpenseList({ year }),
       ]);
+      if (seq !== reloadSeq.current) return;
       setCards(cardList);
       setWaste(wasteList);
       setFixedExpenseList(yearExpenses.filter((x) => x.shop_id === hacId && x.month === month).sort((a, b) => Number(b.amount) - Number(a.amount)));
@@ -387,7 +392,6 @@ export default function MonthlyTab({ shops }) {
               <span>Nakit Gelir: {formatMoney(sum.cashIncome)}</span>
               <span>POS Gelir: {formatMoney(sum.posIncome)}</span>
               <span>Toplam Gelir: {formatMoney(sum.totalIncome)}</span>
-              <span>Toplam Gider: {formatMoney(sum.totalExpense)}</span>
             </div>
           </div>
         );
@@ -404,8 +408,8 @@ export default function MonthlyTab({ shops }) {
             <h3>Toplam (İki Dükkan)</h3>
             <div className="summary">
               <span>Toplam Gelir: {formatMoney(totalIncome)}</span>
-              <span>Toplam Gider: {formatMoney(totalExpense)}</span>
-              <span>Sabit Gider: {formatMoney(summaries[hacId]?.fixedExpense ?? 0)}</span>
+              <span>Toplam Gider (ortak): {formatMoney(totalExpense)}</span>
+              <span>Sabit Gider: {formatMoney(validSums.reduce((s, v) => s + v.fixedExpense, 0))}</span>
               <span className={totalBalance >= 0 ? 'ok' : 'bad'}>Bakiye: {formatMoney(totalBalance)}</span>
               <span className={budgetBalance >= 0 ? 'ok' : 'bad'}>Kasa Bakiyesi: {formatMoney(budgetBalance)}</span>
             </div>
@@ -429,11 +433,21 @@ export default function MonthlyTab({ shops }) {
           <input type="number" step="0.01" placeholder="Tutar" value={vendorAmount} onChange={(e) => setVendorAmount(e.target.value)} required />
           <select value={vendorCardId} onChange={(e) => setVendorCardId(e.target.value)}>
             <option value="">Ödeme kartı yok</option>
-            {cards.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} {c.owner} — {c.type}{c.last4 ? ` ••••${c.last4}` : ''} ile ödendi
-              </option>
-            ))}
+            {(() => {
+              const option = (c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} {c.owner} — {c.type}{c.last4 ? ` ••••${c.last4}` : ''} ile ödendi
+                </option>
+              );
+              const { frequent, others } = splitCardsByUsage(cards);
+              if (frequent.length === 0) return others.map(option);
+              return (
+                <>
+                  <optgroup label="En çok kullanılan">{frequent.map(option)}</optgroup>
+                  <optgroup label="Diğer kartlar">{others.map(option)}</optgroup>
+                </>
+              );
+            })()}
           </select>
           <label className="inline-label">
             Ödeme tarihi (henüz ödenmediyse boş bırak)
@@ -562,51 +576,7 @@ export default function MonthlyTab({ shops }) {
         </div>
         {weekPdfError && <p className="bad">{weekPdfError}</p>}
 
-        {showReport && (
-          <div className="report-mode-toggle">
-            <button type="button" className={reportMode === 'separate' ? 'active' : ''} onClick={() => setReportMode('separate')}>Ayrı Ayrı</button>
-            <button type="button" className={reportMode === 'combined' ? 'active' : ''} onClick={() => setReportMode('combined')}>Toplu</button>
-          </div>
-        )}
-
-        {showReport && reportMode === 'separate' && shops.map((s) => {
-          const sum = summaries[s.id];
-          if (!sum) return null;
-          return (
-            <div className="report-box" key={s.id}>
-              <h4>{s.name} — Kategori Bazlı Gider</h4>
-              {sum.expenseByCategory.length === 0 && <p className="hint">Bu ay kayıt yok.</p>}
-              <ul className="report-list">
-                {sum.expenseByCategory.map((r) => (
-                  <li key={r.category}><span>{r.category}</span><span>{formatMoney(r.total)}</span></li>
-                ))}
-              </ul>
-              {sum.otherExpenseDetails?.length > 0 && (
-                <>
-                  <p className="hint">"Diğer" içindeki 100 ₺ üzeri harcamalar:</p>
-                  <ul className="report-list">
-                    {sum.otherExpenseDetails.map((r, i) => (
-                      <li key={i}><span>{r.note || '(not yok)'} — {r.date}</span><span>{formatMoney(r.amount)}</span></li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {s.id === hacId && (
-                <>
-                  <h4>Sabit Gider — Firma Bazlı</h4>
-                  {sum.expenseByVendor.length === 0 && <p className="hint">Bu ay kayıt yok.</p>}
-                  <ul className="report-list">
-                    {sum.expenseByVendor.map((r) => (
-                      <li key={r.vendor}><span>{r.vendor}</span><span>{formatMoney(r.total)}</span></li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-          );
-        })}
-
-        {showReport && reportMode === 'combined' && (() => {
+        {showReport && (() => {
           const validSums = shops.map((s) => summaries[s.id]).filter(Boolean);
           const combinedCategory = mergeByKey(validSums.map((s) => s.expenseByCategory), 'category');
           const combinedVendor = mergeByKey(validSums.map((s) => s.expenseByVendor), 'vendor');
@@ -615,7 +585,7 @@ export default function MonthlyTab({ shops }) {
             .sort((a, b) => b.amount - a.amount);
           return (
             <div className="report-box">
-              <h4>Tüm Dükkanlar (Toplu) — Kategori Bazlı Gider</h4>
+              <h4>Kategori Bazlı Gider (ortak)</h4>
               {combinedCategory.length === 0 && <p className="hint">Bu ay kayıt yok.</p>}
               <ul className="report-list">
                 {combinedCategory.map((r) => (

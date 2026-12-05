@@ -100,7 +100,8 @@ async function renderReportPdf({
     head: [['', 'Toplam Gelir', 'Toplam Gider', 'Bakiye']],
     body: [
       ['İki Dükkan Toplamı', formatMoney(combined.totalIncome), formatMoney(combined.totalExpense), formatMoney(combined.balance)],
-      ...perShop.map((s, i) => [shops[i].name, formatMoney(s.totalIncome), formatMoney(s.totalExpense), formatMoney(s.balance)]),
+      // expenses are shared, so shops only show their income
+      ...perShop.map((s, i) => [`${shops[i].name} (gelir)`, formatMoney(s.totalIncome), '—', '—']),
     ],
     columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
   });

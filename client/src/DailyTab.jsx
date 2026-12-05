@@ -5,6 +5,7 @@ import ReceiptExpense from './ReceiptExpense';
 import ShopSwitcher from './ShopSwitcher';
 import { useLiveRefresh } from './useLiveRefresh';
 import { getDefaultShop } from './auth';
+import { splitCardsByUsage } from './bankColors';
 
 function formatYMD(d) {
   const y = d.getFullYear();
@@ -245,7 +246,8 @@ export default function DailyTab({ shops, defaultShopName }) {
     if (!shopId) return;
     const [inc, exp, cardList] = await Promise.all([
       api.dailyIncomeList({ shop_id: shopId }),
-      api.dailyExpenseList({ shop_id: shopId }),
+      // expenses are shared between the two shops, so list all of them
+      api.dailyExpenseList({}),
       api.creditCardsList(),
     ]);
     setAllIncomes(inc);
@@ -326,6 +328,7 @@ export default function DailyTab({ shops, defaultShopName }) {
   const expenseDays = groupByDate(allExpenses);
   const cashExpenseByDate = {};
   for (const x of allExpenses) {
+    if (x.shop_id !== shopId) continue;
     const countsAsCash = x.cash_source === 'gunluk_gelir' || (!x.credit_card_id && !x.cash_source);
     if (countsAsCash) {
       const key = x.date.slice(0, 10);
@@ -377,7 +380,8 @@ export default function DailyTab({ shops, defaultShopName }) {
         </section>
 
         <section className="section-expense">
-          <h3>Gider Ekle</h3>
+          <h3>Gider Ekle (ortak)</h3>
+          <p className="hint">Giderler iki dükkan için ortak — hangi dükkan seçili olursa olsun aynı listeye yazılır.</p>
           <form onSubmit={addExpense}>
             <select value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)}>
               {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -397,14 +401,24 @@ export default function DailyTab({ shops, defaultShopName }) {
               required={expenseCategory === CARD_PAYMENT_CATEGORY}
             >
               <option value="">{expenseCategory === CARD_PAYMENT_CATEGORY ? 'Kart seç' : 'Ödeme kartı yok (nakit/pos)'}</option>
-              {cards.map((c) => {
-                const label = `${c.name} ${c.owner} — ${c.type}${c.last4 ? ` ••••${c.last4}` : ''}`;
+              {(() => {
+                const option = (c) => {
+                  const label = `${c.name} ${c.owner} — ${c.type}${c.last4 ? ` ••••${c.last4}` : ''}`;
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {expenseCategory === CARD_PAYMENT_CATEGORY ? `${label} borcuna öde` : `${label} ile ödendi`}
+                    </option>
+                  );
+                };
+                const { frequent, others } = splitCardsByUsage(cards);
+                if (frequent.length === 0) return others.map(option);
                 return (
-                  <option key={c.id} value={c.id}>
-                    {expenseCategory === CARD_PAYMENT_CATEGORY ? `${label} borcuna öde` : `${label} ile ödendi`}
-                  </option>
+                  <>
+                    <optgroup label="En çok kullanılan">{frequent.map(option)}</optgroup>
+                    <optgroup label="Diğer kartlar">{others.map(option)}</optgroup>
+                  </>
                 );
-              })}
+              })()}
             </select>
             {(!expenseCardId || expenseCategory === CARD_PAYMENT_CATEGORY) && (
               <select value={cashSource} onChange={(e) => setCashSource(e.target.value)} required>
@@ -471,7 +485,7 @@ export default function DailyTab({ shops, defaultShopName }) {
         </section>
 
         <section>
-          <h3>Gider Geçmişi</h3>
+          <h3>Gider Geçmişi (ortak)</h3>
           <Pager page={expensePageClamped} totalPages={expenseTotalPages} onChange={setExpensePage} rangeLabel={formatDateRangeLabel(expenseDaysPage)} />
           {expenseDays.length === 0 && <p className="hint">Henüz kayıt yok.</p>}
           {expenseDaysPage.map((d) => {
