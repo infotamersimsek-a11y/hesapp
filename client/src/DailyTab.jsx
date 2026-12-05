@@ -91,58 +91,6 @@ function Pager({ page, totalPages, onChange, rangeLabel }) {
   );
 }
 
-function BudgetPanel({ shopId, date, isBackdated, adminPassword }) {
-  const [budget, setBudget] = useState(null);
-  const [topupAmount, setTopupAmount] = useState('');
-  const [topupNote, setTopupNote] = useState('');
-  const [showTopup, setShowTopup] = useState(false);
-  const [error, setError] = useState(null);
-
-  const reload = async () => {
-    if (!shopId) return;
-    const b = await api.budgetGet(shopId);
-    setBudget(b);
-  };
-
-  useEffect(() => { reload(); }, [shopId]);
-  useLiveRefresh(reload);
-
-  const topup = async (e) => {
-    e.preventDefault();
-    if (!topupAmount) return;
-    setError(null);
-    try {
-      await api.budgetTopup({ shop_id: shopId, amount: topupAmount, note: topupNote, date, admin_password: isBackdated ? adminPassword : undefined });
-      setTopupAmount('');
-      setTopupNote('');
-      setShowTopup(false);
-      reload();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  if (!budget) return null;
-
-  return (
-    <section className="budget-panel">
-      <div className="budget-header">
-        <h3>Var Olan Bütçe</h3>
-        <span className={budget.balance >= 0 ? 'ok' : 'bad'}>{budget.balance.toFixed(2)} ₺</span>
-        <button type="button" className="file-btn" onClick={() => setShowTopup((v) => !v)}>{showTopup ? 'Vazgeç' : '+ Bütçeye Ekle'}</button>
-      </div>
-      {showTopup && (
-        <form onSubmit={topup} className="budget-topup-form">
-          <input type="number" step="0.01" placeholder="Tutar" value={topupAmount} onChange={(e) => setTopupAmount(e.target.value)} required />
-          <input type="text" placeholder="Not (opsiyonel)" value={topupNote} onChange={(e) => setTopupNote(e.target.value)} />
-          <button type="submit">Ekle</button>
-        </form>
-      )}
-      {error && <p className="bad">{error}</p>}
-    </section>
-  );
-}
-
 function groupByDate(entries) {
   const days = {};
   for (const e of entries) {
@@ -301,8 +249,6 @@ export default function DailyTab({ shops, defaultShopName }) {
         </div>
       )}
       {error && <p className="bad">{error}</p>}
-
-      <BudgetPanel shopId={shopId} date={date} isBackdated={isBackdated} adminPassword={adminPassword} />
 
       <div className="grid">
         <section className="section-income">

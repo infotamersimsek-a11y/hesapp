@@ -11,6 +11,8 @@ const now = new Date();
 const FIXED_EXPENSE_TYPES = [...SABIT_GIDER_FIRMALARI, 'Diğer'];
 const dateFormatter = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
 const weekDateFormatter = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
+const DAY_ABBR = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+const monthYearFormatter = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
 
 function toDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -264,7 +266,6 @@ export default function MonthlyTab({ shops }) {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [summaries, setSummaries] = useState({});
-  const [budgetBalance, setBudgetBalance] = useState(0);
   const [vendorType, setVendorType] = useState(FIXED_EXPENSE_TYPES[0]);
   const [vendorCustomName, setVendorCustomName] = useState('');
   const [vendorNote, setVendorNote] = useState('');
@@ -288,15 +289,11 @@ export default function MonthlyTab({ shops }) {
     if (shops.length === 0) return;
     // a slower response for a previously selected month must not overwrite the current one
     const seq = ++reloadSeq.current;
-    const [results, budgets] = await Promise.all([
-      Promise.all(shops.map((s) => api.monthlySummary({ shop_id: s.id, year, month }))),
-      Promise.all(shops.map((s) => api.budgetGet(s.id))),
-    ]);
+    const results = await Promise.all(shops.map((s) => api.monthlySummary({ shop_id: s.id, year, month })));
     if (seq !== reloadSeq.current) return;
     const map = {};
     shops.forEach((s, i) => { map[s.id] = results[i]; });
     setSummaries(map);
-    setBudgetBalance(budgets.reduce((sum, b) => sum + b.balance, 0));
 
     if (hacId) {
       const [cardList, yearExpenses] = await Promise.all([
@@ -372,15 +369,10 @@ export default function MonthlyTab({ shops }) {
               <strong className="kpi-value">{formatMoney(totalExpense)}</strong>
               {fixedExpense > 0 && <span className="kpi-sub">Sabit gider: {formatMoney(fixedExpense)}</span>}
             </div>
-            <div className={`kpi ${totalBalance >= 0 ? 'kpi-ok' : 'kpi-bad'}`}>
-              <span className="kpi-label">Bu Ay Bakiye</span>
+            <div className={`kpi kpi-wide ${totalBalance >= 0 ? 'kpi-ok' : 'kpi-bad'}`}>
+              <span className="kpi-label">Kasa</span>
               <strong className="kpi-value">{formatMoney(totalBalance)}</strong>
-              <span className="kpi-sub">Gelir − gider</span>
-            </div>
-            <div className={`kpi ${budgetBalance >= 0 ? 'kpi-ok' : 'kpi-bad'}`}>
-              <span className="kpi-label">Kasa (Var Olan Bütçe)</span>
-              <strong className="kpi-value">{formatMoney(budgetBalance)}</strong>
-              <span className="kpi-sub">Eklenen − bütçeden ödenen</span>
+              <span className="kpi-sub">Bu ay gelir − gider</span>
             </div>
           </div>
         );
