@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useLiveRefresh } from './useLiveRefresh';
 import { formatMoney } from './format';
-import { generateMonthlyReportPdf, generateWeeklyReportPdf } from './pdfReport';
+import { generateMonthlyReportPdf } from './pdfReport';
 import { buildMonthDays, analyzeDaySet, analyzeMonthDays } from './monthDays';
 import { SABIT_GIDER_FIRMALARI, splitCardsByUsage } from './bankColors';
 import { buildCompareSections, rowChange, monthLabel, paidText } from './compare';
@@ -10,31 +10,11 @@ import { buildCompareSections, rowChange, monthLabel, paidText } from './compare
 const now = new Date();
 const FIXED_EXPENSE_TYPES = [...SABIT_GIDER_FIRMALARI, 'Diğer'];
 const dateFormatter = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
-const weekDateFormatter = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
 const DAY_ABBR = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 const monthYearFormatter = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
 
 function toDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function mondayOf(date) {
-  const d = new Date(date);
-  const isoDow = d.getDay() === 0 ? 7 : d.getDay();
-  d.setDate(d.getDate() - (isoDow - 1));
-  return d;
-}
-
-function mergeByKey(lists, key) {
-  const map = new Map();
-  for (const list of lists) {
-    for (const item of list) {
-      map.set(item[key], (map.get(item[key]) || 0) + item.total);
-    }
-  }
-  return Array.from(map.entries())
-    .map(([k, total]) => ({ [key]: k, total }))
-    .sort((a, b) => b.total - a.total);
 }
 
 function formatDayRange(days) {
@@ -274,12 +254,8 @@ export default function MonthlyTab({ shops }) {
   const [vendorPaidDate, setVendorPaidDate] = useState(() => toDateStr(new Date()));
   const [cards, setCards] = useState([]);
   const [fixedExpenseList, setFixedExpenseList] = useState([]);
-  const [showReport, setShowReport] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState(null);
-  const [weekStart, setWeekStart] = useState(() => toDateStr(mondayOf(new Date())));
-  const [weekPdfBusy, setWeekPdfBusy] = useState(false);
-  const [weekPdfError, setWeekPdfError] = useState(null);
 
   const hacId = shops.find((s) => s.name === 'Hacıoğulları')?.id;
 
@@ -355,12 +331,12 @@ export default function MonthlyTab({ shops }) {
         const sum = summaries[s.id];
         if (!sum) return null;
         return (
-          <div className="shop-summary-block" key={s.id}>
+          <div className="shop-summary-block month-summary" key={s.id}>
             <h3>{s.name}</h3>
             <div className="summary">
-              <span>Nakit Gelir: {formatMoney(sum.cashIncome)}</span>
-              <span>POS Gelir: {formatMoney(sum.posIncome)}</span>
-              <span>Toplam Gelir: {formatMoney(sum.totalIncome)}</span>
+              <span>Nakit Gelir: <strong className="v-income">{formatMoney(sum.cashIncome)}</strong></span>
+              <span>POS Gelir: <strong className="v-income">{formatMoney(sum.posIncome)}</strong></span>
+              <span className="summary-total">Toplam Gelir: <strong className="v-income">{formatMoney(sum.totalIncome)}</strong></span>
             </div>
           </div>
         );
@@ -373,13 +349,13 @@ export default function MonthlyTab({ shops }) {
         const totalExpense = validSums.reduce((s, v) => s + v.totalExpense, 0);
         const totalBalance = totalIncome - totalExpense;
         return (
-          <div className="shop-summary-block">
+          <div className="shop-summary-block month-summary month-summary-total">
             <h3>Toplam (İki Dükkan)</h3>
             <div className="summary">
-              <span>Toplam Gelir: {formatMoney(totalIncome)}</span>
-              <span>Toplam Gider: {formatMoney(totalExpense)}</span>
-              <span>Sabit Gider: {formatMoney(validSums.reduce((s, v) => s + v.fixedExpense, 0))}</span>
-              <span className={totalBalance >= 0 ? 'ok' : 'bad'}>Bakiye: {formatMoney(totalBalance)}</span>
+              <span>Toplam Gelir: <strong className="v-income">{formatMoney(totalIncome)}</strong></span>
+              <span>Toplam Gider: <strong className="v-expense">{formatMoney(totalExpense)}</strong></span>
+              <span>Sabit Gider: <strong>{formatMoney(validSums.reduce((s, v) => s + v.fixedExpense, 0))}</strong></span>
+              <span className="summary-total">Bakiye: <strong className={totalBalance >= 0 ? 'ok' : 'bad'}>{formatMoney(totalBalance)}</strong></span>
             </div>
           </div>
         );
@@ -461,9 +437,6 @@ export default function MonthlyTab({ shops }) {
       </section>
 
       <section>
-        <button type="button" className="file-btn" onClick={() => setShowReport((v) => !v)}>
-          {showReport ? 'Özet Raporunu Gizle' : 'Özet Raporu Göster'}
-        </button>
         <button
           type="button"
           className="file-btn"
@@ -483,70 +456,6 @@ export default function MonthlyTab({ shops }) {
           {pdfBusy ? 'PDF Hazırlanıyor...' : '📄 PDF İndir'}
         </button>
         {pdfError && <p className="bad">{pdfError}</p>}
-
-        <div className="week-pdf-row">
-          <button type="button" className="edit-link" onClick={() => setWeekStart((ws) => { const d = new Date(ws + 'T00:00:00'); d.setDate(d.getDate() - 7); return toDateStr(d); })}>◀ Önceki Hafta</button>
-          <span className="hint">
-            {weekDateFormatter.format(new Date(weekStart + 'T00:00:00'))} - {weekDateFormatter.format(new Date(new Date(weekStart + 'T00:00:00').getTime() + 6 * 86400000))}
-          </span>
-          <button type="button" className="edit-link" onClick={() => setWeekStart((ws) => { const d = new Date(ws + 'T00:00:00'); d.setDate(d.getDate() + 7); return toDateStr(d); })}>Sonraki Hafta ▶</button>
-          <button
-            type="button"
-            className="file-btn"
-            disabled={weekPdfBusy}
-            onClick={async () => {
-              setWeekPdfBusy(true);
-              setWeekPdfError(null);
-              try {
-                await generateWeeklyReportPdf({ weekStart, shops });
-              } catch (err) {
-                setWeekPdfError(err.message);
-              } finally {
-                setWeekPdfBusy(false);
-              }
-            }}
-          >
-            {weekPdfBusy ? 'PDF Hazırlanıyor...' : '📄 Haftalık PDF İndir'}
-          </button>
-        </div>
-        {weekPdfError && <p className="bad">{weekPdfError}</p>}
-
-        {showReport && (() => {
-          const validSums = shops.map((s) => summaries[s.id]).filter(Boolean);
-          const combinedCategory = mergeByKey(validSums.map((s) => s.expenseByCategory), 'category');
-          const combinedVendor = mergeByKey(validSums.map((s) => s.expenseByVendor), 'vendor');
-          const combinedOtherDetails = validSums
-            .flatMap((s) => s.otherExpenseDetails || [])
-            .sort((a, b) => b.amount - a.amount);
-          return (
-            <div className="report-box">
-              <h4>Kategori Bazlı Gider</h4>
-              {combinedCategory.length === 0 && <p className="hint">Bu ay kayıt yok.</p>}
-              <ul className="report-list">
-                {combinedCategory.map((r) => (
-                  <li key={r.category}><span>{r.category}</span><span>{formatMoney(r.total)}</span></li>
-                ))}
-              </ul>
-              {combinedOtherDetails.length > 0 && (
-                <>
-                  <p className="hint">"Diğer" içindeki 100 ₺ üzeri harcamalar:</p>
-                  <ul className="report-list">
-                    {combinedOtherDetails.map((r, i) => (
-                      <li key={i}><span>{r.note || '(not yok)'} — {r.date}</span><span>{formatMoney(r.amount)}</span></li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              <h4>Sabit Gider — Firma Bazlı</h4>
-              {combinedVendor.length === 0 && <p className="hint">Bu ay kayıt yok.</p>}
-              <ul className="report-list">
-                {combinedVendor.map((r) => (
-                  <li key={r.vendor}><span>{r.vendor}</span><span>{formatMoney(r.total)}</span></li>
-                ))}
-              </ul>
-            </div>
-          );
-        })()}
       </section>
 
       <section>
