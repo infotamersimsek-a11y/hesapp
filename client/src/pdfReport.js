@@ -31,7 +31,6 @@ async function renderReportPdf({
   combined,
   perShop,
   shops,
-  waste,
   debtPaid,
   vendorDebtPaid,
   debtPeriodLabel,
@@ -281,28 +280,6 @@ async function renderReportPdf({
     y = doc.lastAutoTable.finalY + 10;
   }
 
-  // İmha (Fire) — Hacıoğulları
-  if (waste.length > 0) {
-    const byCategory = new Map();
-    let totalKg = 0;
-    for (const w of waste) {
-      byCategory.set(w.category, (byCategory.get(w.category) || 0) + Number(w.amount_kg));
-      totalKg += Number(w.amount_kg);
-    }
-    sectionTitle('İmha (Fire) — Hacıoğulları');
-    autoTable(doc, {
-      ...tableDefaults,
-      startY: y,
-      head: [['Kategori', 'Toplam']],
-      body: [
-        ...Array.from(byCategory.entries()).map(([c, t]) => [c, `${t.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} kg`]),
-        ['Toplam', `${totalKg.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} kg`],
-      ],
-      columnStyles: { 1: { halign: 'right' } },
-    });
-    y = doc.lastAutoTable.finalY + 10;
-  }
-
   const pageCount = doc.internal.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
@@ -316,19 +293,11 @@ async function renderReportPdf({
 }
 
 export async function generateMonthlyReportPdf({ year, month, shops }) {
-  const hacId = shops.find((s) => s.name === 'Hacıoğulları')?.id;
 
   const [combined, ...perShop] = await Promise.all([
     api.monthlySummary({ year, month }),
     ...shops.map((s) => api.monthlySummary({ shop_id: s.id, year, month })),
   ]);
-
-  let waste = [];
-  if (hacId) {
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const monthStr = String(month).padStart(2, '0');
-    waste = await api.wasteLogList({ shop_id: hacId, from: `${year}-${monthStr}-01`, to: `${year}-${monthStr}-${String(daysInMonth).padStart(2, '0')}` });
-  }
 
   // debts at month start / month end (past months use the month-end balance, not today's)
   const [snap, compare] = await Promise.all([
@@ -368,7 +337,6 @@ export async function generateMonthlyReportPdf({ year, month, shops }) {
     combined,
     perShop,
     shops,
-    waste,
     reconciliationFlags,
     debtPaid,
     vendorDebtPaid,
@@ -382,7 +350,6 @@ export async function generateMonthlyReportPdf({ year, month, shops }) {
 }
 
 export async function generateWeeklyReportPdf({ weekStart, shops }) {
-  const hacId = shops.find((s) => s.name === 'Hacıoğulları')?.id;
   const start = new Date(weekStart + 'T00:00:00');
   const end = new Date(start);
   end.setDate(end.getDate() + 7);
@@ -396,11 +363,6 @@ export async function generateWeeklyReportPdf({ weekStart, shops }) {
     api.weeklySummary({ from, to }),
     ...shops.map((s) => api.weeklySummary({ shop_id: s.id, from, to })),
   ]);
-
-  let waste = [];
-  if (hacId) {
-    waste = await api.wasteLogList({ shop_id: hacId, from, to });
-  }
 
   const debtPaid = await api.creditCardsDebtPaid({ since: from });
   const vendorDebtPaid = await api.vendorDebtPaid({ since: from });
@@ -424,7 +386,6 @@ export async function generateWeeklyReportPdf({ weekStart, shops }) {
     combined,
     perShop,
     shops,
-    waste,
     debtPaid,
     vendorDebtPaid,
     debtPeriodLabel: 'Hafta Başı / Şimdi',

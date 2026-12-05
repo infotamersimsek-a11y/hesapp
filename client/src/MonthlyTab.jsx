@@ -35,29 +35,6 @@ function mergeByKey(lists, key) {
     .sort((a, b) => b.total - a.total);
 }
 
-function formatKg(v) {
-  return `${Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} kg`;
-}
-
-function aggregateWasteByCategory(entries) {
-  const map = new Map();
-  for (const e of entries) map.set(e.category, (map.get(e.category) || 0) + Number(e.amount_kg));
-  return Array.from(map.entries()).map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total);
-}
-
-function aggregateWasteDaily(entries) {
-  const map = new Map();
-  for (const e of entries) {
-    const key = e.date.slice(0, 10);
-    map.set(key, (map.get(key) || 0) + Number(e.amount_kg));
-  }
-  return Array.from(map.entries()).map(([date, total]) => ({ date, total }));
-}
-
-const DAY_ABBR = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
-
-const monthYearFormatter = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
-
 function formatDayRange(days) {
   if (days.length === 0) return null;
   const firstDateStr = days[0].dateStr;
@@ -302,7 +279,6 @@ export default function MonthlyTab({ shops }) {
   const [weekStart, setWeekStart] = useState(() => toDateStr(mondayOf(new Date())));
   const [weekPdfBusy, setWeekPdfBusy] = useState(false);
   const [weekPdfError, setWeekPdfError] = useState(null);
-  const [waste, setWaste] = useState([]);
 
   const hacId = shops.find((s) => s.name === 'Hacıoğulları')?.id;
 
@@ -323,16 +299,12 @@ export default function MonthlyTab({ shops }) {
     setBudgetBalance(budgets.reduce((sum, b) => sum + b.balance, 0));
 
     if (hacId) {
-      const daysInMonth = new Date(year, month, 0).getDate();
-      const monthStr = String(month).padStart(2, '0');
-      const [cardList, wasteList, yearExpenses] = await Promise.all([
+      const [cardList, yearExpenses] = await Promise.all([
         api.creditCardsList(),
-        api.wasteLogList({ shop_id: hacId, from: `${year}-${monthStr}-01`, to: `${year}-${monthStr}-${String(daysInMonth).padStart(2, '0')}` }),
         api.monthlyExpenseList({ year }),
       ]);
       if (seq !== reloadSeq.current) return;
       setCards(cardList);
-      setWaste(wasteList);
       setFixedExpenseList(yearExpenses.filter((x) => x.shop_id === hacId && x.month === month).sort((a, b) => Number(b.amount) - Number(a.amount)));
     }
   };
@@ -488,37 +460,6 @@ export default function MonthlyTab({ shops }) {
           </>
         )}
       </section>
-
-      {hacId && (() => {
-        const byCategory = aggregateWasteByCategory(waste);
-        const totalKg = byCategory.reduce((s, w) => s + w.total, 0);
-        const daily = aggregateWasteDaily(waste);
-        return (
-          <section>
-            <h3>İmha (Fire) — Hacıoğulları</h3>
-            {waste.length === 0 ? (
-              <p className="hint">Bu ay için imha kaydı yok. Günlük sekmesinden (Hacıoğulları seçiliyken) "İmha (Fire) Takibi" ile ekleyebilirsin.</p>
-            ) : (
-              <ul className="report-list">
-                {byCategory.map((w) => (
-                  <li key={w.category}><span>{w.category}</span><span>{formatKg(w.total)}</span></li>
-                ))}
-                <li><span><strong>Toplam</strong></span><span><strong>{formatKg(totalKg)}</strong></span></li>
-              </ul>
-            )}
-            <DailyRevenueChart
-              title="İmha — Haftalık Toplam"
-              dailyIncome={daily}
-              year={year}
-              month={month}
-              formatValue={formatKg}
-              avgLabel="Haftalık Günlük Ortalama İmha"
-              detectMissing={false}
-              includeSunday
-            />
-          </section>
-        );
-      })()}
 
       <section>
         <button type="button" className="file-btn" onClick={() => setShowReport((v) => !v)}>
