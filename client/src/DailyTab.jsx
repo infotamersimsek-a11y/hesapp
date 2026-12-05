@@ -380,8 +380,7 @@ export default function DailyTab({ shops, defaultShopName }) {
         </section>
 
         <section className="section-expense">
-          <h3>Gider Ekle (ortak)</h3>
-          <p className="hint">Giderler iki dükkan için ortak — hangi dükkan seçili olursa olsun aynı listeye yazılır.</p>
+          <h3>Gider Ekle</h3>
           <form onSubmit={addExpense}>
             <select value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)}>
               {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -485,7 +484,7 @@ export default function DailyTab({ shops, defaultShopName }) {
         </section>
 
         <section>
-          <h3>Gider Geçmişi (ortak)</h3>
+          <h3>Gider Geçmişi</h3>
           <Pager page={expensePageClamped} totalPages={expenseTotalPages} onChange={setExpensePage} rangeLabel={formatDateRangeLabel(expenseDaysPage)} />
           {expenseDays.length === 0 && <p className="hint">Henüz kayıt yok.</p>}
           {expenseDaysPage.map((d) => {

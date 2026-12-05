@@ -382,43 +382,38 @@ export default function MonthlyTab({ shops }) {
         </select>
       </div>
 
-      {shops.map((s) => {
-        const sum = summaries[s.id];
-        if (!sum) return null;
-        return (
-          <div className="shop-summary-block" key={s.id}>
-            <h3>{s.name}</h3>
-            <div className="summary">
-              <span>Nakit Gelir: {formatMoney(sum.cashIncome)}</span>
-              <span>POS Gelir: {formatMoney(sum.posIncome)}</span>
-              <span>Toplam Gelir: {formatMoney(sum.totalIncome)}</span>
-            </div>
-          </div>
-        );
-      })}
-
       {(() => {
         const validSums = shops.map((s) => summaries[s.id]).filter(Boolean);
         if (validSums.length === 0) return null;
         const totalIncome = validSums.reduce((s, v) => s + v.totalIncome, 0);
         const totalExpense = validSums.reduce((s, v) => s + v.totalExpense, 0);
+        const fixedExpense = validSums.reduce((s, v) => s + v.fixedExpense, 0);
         const totalBalance = totalIncome - totalExpense;
         return (
-          <div className="shop-summary-block">
-            <h3>Toplam (İki Dükkan)</h3>
-            <div className="summary">
-              <span>Toplam Gelir: {formatMoney(totalIncome)}</span>
-              <span>Toplam Gider (ortak): {formatMoney(totalExpense)}</span>
-              <span>Sabit Gider: {formatMoney(validSums.reduce((s, v) => s + v.fixedExpense, 0))}</span>
-              <span className={totalBalance >= 0 ? 'ok' : 'bad'}>Bakiye: {formatMoney(totalBalance)}</span>
-              <span className={budgetBalance >= 0 ? 'ok' : 'bad'}>Kasa Bakiyesi: {formatMoney(budgetBalance)}</span>
+          <div className="month-kpis">
+            <div className="kpi kpi-income">
+              <span className="kpi-label">Gelir</span>
+              <strong className="kpi-value">{formatMoney(totalIncome)}</strong>
+            </div>
+            <div className="kpi kpi-expense">
+              <span className="kpi-label">Gider</span>
+              <strong className="kpi-value">{formatMoney(totalExpense)}</strong>
+              {fixedExpense > 0 && <span className="kpi-sub">Sabit gider: {formatMoney(fixedExpense)}</span>}
+            </div>
+            <div className={`kpi ${totalBalance >= 0 ? 'kpi-ok' : 'kpi-bad'}`}>
+              <span className="kpi-label">Bu Ay Bakiye</span>
+              <strong className="kpi-value">{formatMoney(totalBalance)}</strong>
+              <span className="kpi-sub">Gelir − gider</span>
+            </div>
+            <div className={`kpi ${budgetBalance >= 0 ? 'kpi-ok' : 'kpi-bad'}`}>
+              <span className="kpi-label">Kasa (Var Olan Bütçe)</span>
+              <strong className="kpi-value">{formatMoney(budgetBalance)}</strong>
+              <span className="kpi-sub">Eklenen − bütçeden ödenen</span>
             </div>
           </div>
         );
       })()}
       <MonthCompare year={year} month={month} />
-
-      <p className="hint">Nakit ve POS gelirleri Günlük sekmesinden girilir, buradaki toplamlar otomatik hesaplanır. "Bakiye" bu ayın gelir-gideri; "Kasa Bakiyesi" ise Günlük sekmesindeki "Var Olan Bütçe" kasasının güncel toplamı (elle eklenen/harcanan).</p>
 
       <section className="section-expense">
         <h3>Sabit Gider Ekle (Hacıoğulları)</h3>
@@ -585,7 +580,7 @@ export default function MonthlyTab({ shops }) {
             .sort((a, b) => b.amount - a.amount);
           return (
             <div className="report-box">
-              <h4>Kategori Bazlı Gider (ortak)</h4>
+              <h4>Kategori Bazlı Gider</h4>
               {combinedCategory.length === 0 && <p className="hint">Bu ay kayıt yok.</p>}
               <ul className="report-list">
                 {combinedCategory.map((r) => (
