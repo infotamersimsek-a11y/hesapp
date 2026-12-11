@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { todayStr, assertDateAllowed } from '../dateGuard.js';
-import { isTrustedAdmin } from '../auth.js';
 
 const router = Router();
 
@@ -32,8 +31,8 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const { shop_id, date, method, amount, note, admin_password } = req.body;
-  assertDateAllowed(date, admin_password, isTrustedAdmin(req));
+  const { shop_id, date, method, amount, note } = req.body;
+  assertDateAllowed(date);
   const { rows } = await pool.query(
     `INSERT INTO daily_income (shop_id, date, method, amount, note) VALUES ($1, $2, $3, $4, $5)
      RETURNING id, shop_id, to_char(date, 'YYYY-MM-DD') AS date, method, amount, note`,
@@ -43,8 +42,8 @@ router.post('/', async (req, res) => {
 });
 
 router.put('/:id', async (req, res) => {
-  const { shop_id, date, method, amount, note, admin_password } = req.body;
-  assertDateAllowed(date, admin_password, isTrustedAdmin(req));
+  const { shop_id, date, method, amount, note } = req.body;
+  assertDateAllowed(date);
   const { rows } = await pool.query(
     `UPDATE daily_income SET shop_id=$1, date=$2, method=$3, amount=$4, note=$5 WHERE id=$6
      RETURNING id, shop_id, to_char(date, 'YYYY-MM-DD') AS date, method, amount, note`,

@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { todayStr, assertDateAllowed } from '../dateGuard.js';
-import { isTrustedAdmin } from '../auth.js';
 
 const router = Router();
 
@@ -32,8 +31,8 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const { shop_id, date, category, amount_kg, note, admin_password } = req.body;
-  assertDateAllowed(date, admin_password, isTrustedAdmin(req));
+  const { shop_id, date, category, amount_kg, note } = req.body;
+  assertDateAllowed(date);
   const { rows } = await pool.query(
     `INSERT INTO waste_log (shop_id, date, category, amount_kg, note) VALUES ($1, $2, $3, $4, $5)
      RETURNING id, shop_id, to_char(date, 'YYYY-MM-DD') AS date, category, amount_kg, note`,

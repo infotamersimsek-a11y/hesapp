@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { todayStr, assertDateAllowed } from '../dateGuard.js';
-import { isTrustedAdmin } from '../auth.js';
 import { adjustCardDebt, debtDeltaFor } from '../cardDebt.js';
 
 const router = Router();
@@ -47,8 +46,8 @@ router.get('/personal-summary', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const { shop_id, date, category, amount, note, credit_card_id, cash_source, person, admin_password } = req.body;
-  assertDateAllowed(date, admin_password, isTrustedAdmin(req));
+  const { shop_id, date, category, amount, note, credit_card_id, cash_source, person } = req.body;
+  assertDateAllowed(date);
   const { rows } = await pool.query(
     `INSERT INTO daily_expense (shop_id, date, category, amount, note, credit_card_id, cash_source, person) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING id, shop_id, to_char(date, 'YYYY-MM-DD') AS date, category, amount, note, credit_card_id, cash_source, person`,
@@ -65,8 +64,8 @@ router.post('/', async (req, res) => {
 });
 
 router.put('/:id', async (req, res) => {
-  const { shop_id, date, category, amount, note, credit_card_id, cash_source, person, admin_password } = req.body;
-  assertDateAllowed(date, admin_password, isTrustedAdmin(req));
+  const { shop_id, date, category, amount, note, credit_card_id, cash_source, person } = req.body;
+  assertDateAllowed(date);
   const prev = await pool.query('SELECT amount, category, credit_card_id FROM daily_expense WHERE id=$1', [req.params.id]);
   const { rows } = await pool.query(
     `UPDATE daily_expense SET shop_id=$1, date=$2, category=$3, amount=$4, note=$5, credit_card_id=$6, cash_source=$7, person=$8 WHERE id=$9

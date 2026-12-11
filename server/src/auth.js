@@ -34,6 +34,3 @@ export function requireAuth(req, res, next) {
   }
 }
 
-export function isTrustedAdmin(req) {
-  return req.auth?.defaultShop === 'Hacıoğulları';
-}

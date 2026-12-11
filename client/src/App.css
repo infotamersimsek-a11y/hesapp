@@ -267,19 +267,6 @@ h1 {
   color: var(--text);
 }
 
-.admin-gate {
-  margin-bottom: 16px;
-}
-
-.admin-gate input {
-  width: 100%;
-  max-width: 400px;
-  padding: 10px;
-  border: 1.5px solid var(--bad);
-  border-radius: var(--radius-sm);
-  background: var(--bad-bg);
-}
-
 .summary {
   display: flex;
   flex-wrap: wrap;

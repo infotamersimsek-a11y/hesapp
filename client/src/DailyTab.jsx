@@ -4,7 +4,6 @@ import VoiceEntry from './VoiceEntry';
 import ReceiptExpense from './ReceiptExpense';
 import ShopSwitcher from './ShopSwitcher';
 import { useLiveRefresh } from './useLiveRefresh';
-import { getDefaultShop } from './auth';
 import { splitCardsByUsage } from './bankColors';
 
 function formatYMD(d) {
@@ -14,15 +13,7 @@ function formatYMD(d) {
   return `${y}-${m}-${day}`;
 }
 function today() { return formatYMD(new Date()); }
-function daysAgo(n) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return formatYMD(d);
-}
-const FREE_EDIT_DAYS = 3;
-const FREE_EDIT_DATES = Array.from({ length: FREE_EDIT_DAYS }, (_, i) => daysAgo(i));
 const isToday = (isoDate) => isoDate.slice(0, 10) === today();
-const isFreeEditDate = (isoDate) => FREE_EDIT_DATES.includes(isoDate.slice(0, 10));
 const DAYS_PER_PAGE = 2;
 const EXPENSE_CATEGORIES = ['Yemek', 'Temizlik', 'Kişisel Giderler', 'Ekstra Giderler', 'Ürün Alımı', 'Mutfak', 'Ekipman', 'Pazar Alışverişi', 'Kredi Kartı Ödemesi', 'Diğer'];
 const CARD_PAYMENT_CATEGORY = 'Kredi Kartı Ödemesi';
@@ -35,9 +26,7 @@ const formatDate = (isoDate) => dateFormatter.format(new Date(isoDate));
 function AmountEditor({ item, onSave }) {
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState(item.amount);
-  const [pw, setPw] = useState('');
   const [err, setErr] = useState(null);
-  const needsPassword = !isFreeEditDate(item.date);
 
   if (!editing) {
     return <button className="edit-link" onClick={() => setEditing(true)}>Düzenle</button>;
@@ -46,7 +35,7 @@ function AmountEditor({ item, onSave }) {
   const save = async () => {
     setErr(null);
     try {
-      await onSave(amount, needsPassword ? pw : undefined);
+      await onSave(amount);
       setEditing(false);
     } catch (e) {
       setErr(e.message);
@@ -56,9 +45,6 @@ function AmountEditor({ item, onSave }) {
   return (
     <span className="edit-inline">
       <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
-      {needsPassword && (
-        <input type="password" placeholder="Yönetici şifresi" value={pw} onChange={(e) => setPw(e.target.value)} />
-      )}
       <button type="button" onClick={save}>Kaydet</button>
       <button type="button" onClick={() => setEditing(false)}>Vazgeç</button>
       {err && <span className="bad"> {err}</span>}
@@ -109,7 +95,6 @@ export default function DailyTab({ shops, defaultShopName }) {
   const initialShop = shops.find((s) => s.name === defaultShopName) ?? shops[0];
   const [shopId, setShopId] = useState(initialShop?.id ?? '');
   const [date, setDate] = useState(today());
-  const [adminPassword, setAdminPassword] = useState('');
   const [incomeMethod, setIncomeMethod] = useState('nakit');
   const [incomeAmount, setIncomeAmount] = useState('');
   const [incomeNote, setIncomeNote] = useState('');
@@ -125,9 +110,6 @@ export default function DailyTab({ shops, defaultShopName }) {
   const [error, setError] = useState(null);
   const [incomePage, setIncomePage] = useState(0);
   const [expensePage, setExpensePage] = useState(0);
-
-  const isTrustedAdmin = getDefaultShop() === 'Hacıoğulları';
-  const isBackdated = !isFreeEditDate(date) && !isTrustedAdmin;
 
   const reload = async () => {
     if (!shopId) return;
@@ -151,7 +133,7 @@ export default function DailyTab({ shops, defaultShopName }) {
     if (!incomeAmount) return;
     setError(null);
     try {
-      await api.dailyIncomeCreate({ shop_id: shopId, date, method: incomeMethod, amount: incomeAmount, note: incomeNote, admin_password: isBackdated ? adminPassword : undefined });
+      await api.dailyIncomeCreate({ shop_id: shopId, date, method: incomeMethod, amount: incomeAmount, note: incomeNote });
       setIncomeAmount('');
       setIncomeNote('');
       reload();
@@ -194,7 +176,6 @@ export default function DailyTab({ shops, defaultShopName }) {
         credit_card_id: expenseCardId || null,
         cash_source: needsCashSource ? cashSource : null,
         person: expenseCategory === PERSONAL_EXPENSE_CATEGORY ? expensePerson : null,
-        admin_password: isBackdated ? adminPassword : undefined,
       });
       setExpenseAmount('');
       setExpenseNote('');
@@ -235,19 +216,9 @@ export default function DailyTab({ shops, defaultShopName }) {
 
       <div className="filters">
         <input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} />
-        <span className="hint">{formatDate(date)}{isBackdated && ' — geçmişe dönük'}</span>
+        <span className="hint">{formatDate(date)}</span>
       </div>
 
-      {isBackdated && (
-        <div className="admin-gate">
-          <input
-            type="password"
-            placeholder={`Yönetici şifresi (son ${FREE_EDIT_DAYS} günden eski tarih için gerekli)`}
-            value={adminPassword}
-            onChange={(e) => setAdminPassword(e.target.value)}
-          />
-        </div>
-      )}
       {error && <p className="bad">{error}</p>}
 
       <div className="grid">
@@ -315,14 +286,14 @@ export default function DailyTab({ shops, defaultShopName }) {
             )}
             <button type="submit">Ekle</button>
           </form>
-          <ReceiptExpense shopId={shopId} date={date} adminPassword={isBackdated ? adminPassword : undefined} onSaved={reload} />
+          <ReceiptExpense shopId={shopId} date={date} onSaved={reload} />
         </section>
       </div>
 
       <section className="voice-section">
         <h3>Sesle Gelir/Gider Ekle</h3>
         <p className="hint">Mikrofona bas, konuş (örn: "500 lira nakit geldi, 200 lira pos geldi, 50 lira temizlik gideri oldu"), çıkan işlemleri kontrol edip onayla.</p>
-        <VoiceEntry shopId={shopId} date={date} adminPassword={isBackdated ? adminPassword : undefined} onSaved={reload} />
+        <VoiceEntry shopId={shopId} date={date} onSaved={reload} />
       </section>
 
       <div className="grid history-grid">
@@ -351,8 +322,8 @@ export default function DailyTab({ shops, defaultShopName }) {
                       {Number(i.amount).toFixed(2)} ₺ {i.note ? `— ${i.note}` : ''}
                       <AmountEditor
                         item={i}
-                        onSave={(amount, admin_password) => api.dailyIncomeUpdate(i.id, {
-                          shop_id: i.shop_id, date: i.date.slice(0, 10), method: i.method, amount, note: i.note, admin_password,
+                        onSave={(amount) => api.dailyIncomeUpdate(i.id, {
+                          shop_id: i.shop_id, date: i.date.slice(0, 10), method: i.method, amount, note: i.note,
                         }).then(reload)}
                       />
                       {editable && <button onClick={() => api.dailyIncomeDelete(i.id).then(reload)}>Sil</button>}
@@ -385,8 +356,8 @@ export default function DailyTab({ shops, defaultShopName }) {
                         {x.category}: {Number(x.amount).toFixed(2)} ₺ {x.note ? `— ${x.note}` : ''} {card ? <span className="tag-pos">{card.name} {card.owner}{card.last4 ? ` ••••${card.last4}` : ''}</span> : ''} {x.person ? <span className="tag-pos">{x.person}</span> : ''} {x.cash_source === 'butce' ? <span className="tag-butce">Bütçe</span> : ''}
                         <AmountEditor
                           item={x}
-                          onSave={(amount, admin_password) => api.dailyExpenseUpdate(x.id, {
-                            shop_id: x.shop_id, date: x.date.slice(0, 10), category: x.category, amount, note: x.note, credit_card_id: x.credit_card_id, cash_source: x.cash_source, person: x.person, admin_password,
+                          onSave={(amount) => api.dailyExpenseUpdate(x.id, {
+                            shop_id: x.shop_id, date: x.date.slice(0, 10), category: x.category, amount, note: x.note, credit_card_id: x.credit_card_id, cash_source: x.cash_source, person: x.person,
                           }).then(reload)}
                         />
                         {editable && <button onClick={() => api.dailyExpenseDelete(x.id).then(reload)}>Sil</button>}
