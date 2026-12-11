@@ -603,9 +603,14 @@ export default function CreditCardsTab() {
   };
 
   const deleteCard = async (card) => {
-    if (!window.confirm(`${card.name} — ${card.type} silinsin mi? Bu işlem geri alınamaz.`)) return;
+    const debt = Number(card.debt_amount);
+    const debtLine = debt > 0
+      ? `\n\nKalan borç ${formatMoney(debt)} "Var Olan Bütçeden" Kredi Kartı Ödemesi olarak bugüne yazılacak ve bakiyeden düşecek.`
+      : '';
+    if (!window.confirm(`${card.name} — ${card.type} silinsin mi?${debtLine}\n\nKart listeden kalkar, borç geçmişi saklanır.`)) return;
     try {
-      await api.creditCardDelete(card.id);
+      const result = await api.creditCardDelete(card.id);
+      if (result?.payment) alert(`Kart kapatıldı. ${formatMoney(result.payment.amount)} kart ödemesi olarak yazıldı.`);
       reload();
     } catch (err) {
       alert(err.message);

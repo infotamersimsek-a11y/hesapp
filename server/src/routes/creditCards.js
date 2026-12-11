@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { CARD_PAYMENT_CATEGORY } from '../cardDebt.js';
+import { CARD_PAYMENT_CATEGORY, adjustCardDebt } from '../cardDebt.js';
+import { todayStr } from '../dateGuard.js';
+
+// card payments are booked to the shop of the card owner (same rule as the daily tab)
+const CARD_OWNER_SHOP = { Tamer: 'Çıtır Tatlı', Ramazan: 'Hacıoğulları' };
 
 const router = Router();
 
@@ -206,7 +210,7 @@ async function reconciliationBatch(cardIds, debtNowByCard) {
 }
 
 router.get('/', async (req, res) => {
-  const { rows } = await pool.query('SELECT * FROM credit_cards ORDER BY id');
+  const { rows } = await pool.query('SELECT * FROM credit_cards WHERE archived_at IS NULL ORDER BY id');
   const cardIds = rows.map((c) => c.id);
   const debtNowByCard = new Map(rows.map((c) => [c.id, Number(c.debt_amount)]));
 
@@ -347,10 +351,37 @@ router.put('/:id', async (req, res) => {
   });
 });
 
+// "Delete" closes the card: the remaining debt is paid from the existing budget
+// (as a card payment expense, so it lowers the balance) and the card is archived
+// instead of removed, keeping its debt history.
 router.delete('/:id', async (req, res) => {
-  const { rowCount } = await pool.query('DELETE FROM credit_cards WHERE id=$1', [req.params.id]);
-  if (!rowCount) return res.status(404).json({ error: 'Kart bulunamadı' });
-  res.status(204).end();
+  const { rows } = await pool.query('SELECT * FROM credit_cards WHERE id=$1 AND archived_at IS NULL', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Kart bulunamadı' });
+  const card = rows[0];
+  const debt = Number(card.debt_amount);
+  let payment = null;
+
+  if (debt > 0) {
+    const shopName = CARD_OWNER_SHOP[card.owner] || 'Hacıoğulları';
+    const shop = await pool.query('SELECT id FROM shops WHERE name=$1', [shopName]);
+    const shopId = shop.rows[0]?.id ?? (await pool.query('SELECT id FROM shops ORDER BY id LIMIT 1')).rows[0].id;
+    const date = todayStr();
+    const note = `Kart kapatıldı: ${card.name} ${card.owner}${card.last4 ? ' ••••' + card.last4 : ''}`;
+    const exp = await pool.query(
+      `INSERT INTO daily_expense (shop_id, date, category, amount, note, credit_card_id, cash_source)
+       VALUES ($1, $2, $3, $4, $5, $6, 'butce') RETURNING id`,
+      [shopId, date, CARD_PAYMENT_CATEGORY, debt, note, card.id]
+    );
+    await adjustCardDebt(card.id, -debt);
+    await pool.query(
+      'INSERT INTO budget_transaction (shop_id, amount, note, date, daily_expense_id) VALUES ($1, $2, $3, $4, $5)',
+      [shopId, -debt, `${CARD_PAYMENT_CATEGORY} — ${note}`, date, exp.rows[0].id]
+    );
+    payment = { amount: debt, shop: shopName };
+  }
+
+  await pool.query('UPDATE credit_cards SET archived_at=now() WHERE id=$1', [card.id]);
+  res.json({ archived: true, payment });
 });
 
 export default router;

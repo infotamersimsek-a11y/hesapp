@@ -93,6 +93,9 @@ CREATE TABLE IF NOT EXISTS waste_log (
 -- entry time for fixed expenses (old rows stay NULL = unknown)
 ALTER TABLE monthly_expense ADD COLUMN IF NOT EXISTS created_at TIMESTAMP;
 ALTER TABLE monthly_expense ALTER COLUMN created_at SET DEFAULT now();
+-- deleted cards are archived (hidden from lists) so their debt history stays
+ALTER TABLE credit_cards ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP;
+
 -- payment date for fixed expenses (NULL = not paid yet)
 ALTER TABLE monthly_expense ADD COLUMN IF NOT EXISTS paid_date DATE;
 

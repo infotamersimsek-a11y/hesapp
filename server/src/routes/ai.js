@@ -155,7 +155,7 @@ function stripMarkdown(text) {
 }
 
 async function gatherFinancialContext() {
-  const cardsRes = await pool.query('SELECT * FROM credit_cards ORDER BY id');
+  const cardsRes = await pool.query('SELECT * FROM credit_cards WHERE archived_at IS NULL ORDER BY id');
   const cards = cardsRes.rows.map(withComputed);
   const vendorRes = await pool.query('SELECT vendor_name, debt_amount FROM vendor_debt WHERE debt_amount <> 0 ORDER BY debt_amount DESC');
   const vendorSummary = vendorRes.rows.map((v) => ({ firma: v.vendor_name, borc: Number(v.debt_amount) }));
